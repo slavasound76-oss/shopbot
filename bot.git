@@ -1,0 +1,100 @@
+import asyncio
+import logging
+from aiogram import Bot, Dispatcher, types, F
+from aiogram.filters import CommandStart
+from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+
+# Вставьте сюда токен от @BotFather
+BOT_TOKEN = "ВСТАВЬТЕ_СЮДА_ТОКЕН_ОТ_BOTFATHER"
+ADMIN_ID = 5414765820
+
+logging.basicConfig(level=logging.INFO)
+bot = Bot(token=BOT_TOKEN)
+dp = Dispatcher()
+
+# База товаров
+ITEMS = {
+    "tire_m4": "🛞 Покрышка М4 (2100 руб.)",
+    "tire_f3pm": "🛞 Покрышка Ф3ПМ (2900 руб.)",
+    "brake_nutt": "🛑 Тормоза NUTT Y2 (3500 руб.)",
+    "tube_m4": "⭕ Камера М4 (500 руб.)"
+}
+
+# Главное меню
+def get_main_keyboard() -> InlineKeyboardMarkup:
+    buttons = [
+        [InlineKeyboardButton(text="🛞 Покрышки", callback_data="cat_tires")],
+        [InlineKeyboardButton(text="🛑 Тормоза", callback_data="select_brake_nutt")],
+        [InlineKeyboardButton(text="⭕ Камеры", callback_data="select_tube_m4")]
+    ]
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+# Подменю для покрышек (2 варианта)
+def get_tires_keyboard() -> InlineKeyboardMarkup:
+    buttons = [
+        [InlineKeyboardButton(text="🛞 Покрышка М4 — 2100 руб.", callback_data="select_tire_m4")],
+        [InlineKeyboardButton(text="🛞 Покрышка Ф3ПМ — 2900 руб.", callback_data="select_tire_f3pm")],
+        [InlineKeyboardButton(text="🔙 Назад", callback_data="back_to_main")]
+    ]
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+@dp.message(CommandStart())
+async def cmd_start(message: types.Message):
+    await message.answer(
+        "Добро пожаловать в магазин! Выберите нужный товар:",
+        reply_markup=get_main_keyboard()
+    )
+
+# Открытие раздела покрышек
+@dp.callback_query(F.data == "cat_tires")
+async def show_tires(callback: types.CallbackQuery):
+    await callback.message.edit_text(
+        "Выберите модель покрышки:",
+        reply_markup=get_tires_keyboard()
+    )
+    await callback.answer()
+
+# Нажатие на любой товар
+@dp.callback_query(F.data.startswith("select_"))
+async def select_item(callback: types.CallbackQuery):
+    item_key = callback.data.replace("select_", "")
+    item_name = ITEMS.get(item_key, "Неизвестный товар")
+    
+    # Ответ покупателю
+    await callback.message.edit_text(
+        text=f"Вы выбрали: **{item_name}**\n\nПодождите, с вами скоро свяжутся.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🔙 В меню", callback_data="back_to_main")]
+        ]),
+        parse_mode="Markdown"
+    )
+    
+    # Уведомление вам в личку
+    user = callback.from_user
+    username = f"@{user.username}" if user.username else f"ID: {user.id}"
+    try:
+        await bot.send_message(
+            chat_id=ADMIN_ID,
+            text=f"🔔 **Новый интерес к товару!**\nТовар: {item_name}\nПокупатель: {user.full_name} ({username})",
+            parse_mode="Markdown"
+        )
+    except Exception as e:
+        logging.error(f"Ошибка отправки админу: {e}")
+        
+    await callback.answer()
+
+# Возврат в главное меню
+@dp.callback_query(F.data == "back_to_main")
+async def back_to_main(callback: types.CallbackQuery):
+    await callback.message.edit_text(
+        "Выберите нужный товар:",
+        reply_markup=get_main_keyboard()
+    )
+    await callback.answer()
+
+async def main():
+    await bot.delete_webhook(drop_pending_updates=True)
+    await dp.start_polling(bot)
+
+if __name__ == "__main__":
+    asyncio.run(main())
